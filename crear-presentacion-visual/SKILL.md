@@ -14,7 +14,8 @@ Esta skill estandariza el diseño, la estructura y la calidad pedagógica de las
 
 ## 1. Dónde crear los archivos y cómo mantenerlos genéricos
 
-- Crea una carpeta `presentacion-<tema>/` dentro del directorio del tema correspondiente.
+- Crea una carpeta `presentacion-<tema>/` dentro del directorio del tema correspondiente para presentaciones exclusivas de una asignatura.
+- **Presentaciones reutilizables entre varias asignaturas:** ubícalas en `informatica-eso-bat/presentaciones/<tema>/` (con un índice general en `presentaciones/index.md`) y configura el botón `🏠 Volver` (`id="btn-back"`) de forma inteligente: respetar un parámetro `?volver=` relativo seguro si viene indicado, si no usar `history.back()` cuando `document.referrer` pertenezca al mismo `location.origin` y no sea la propia presentación, y mantener `href="../"` como respaldo.
 - Archivo principal: `presentacion-<tema>/index.html`.
   - **OBLIGATORIO:** debe empezar directamente por `<!DOCTYPE html>`. **Nunca** añadas *frontmatter* YAML de Jekyll (`---`), porque rompería la vista de presentación a pantalla completa.
 - Recursos visuales fotográficos o ilustraciones: `presentacion-<tema>/img/*.jpg` (rutas relativas `./img/...`).
