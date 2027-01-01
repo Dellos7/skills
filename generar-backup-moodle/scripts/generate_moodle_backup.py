@@ -411,14 +411,17 @@ def parse_gift_questions(text):
 
     return questions
 
-def discover_subject_data(subject_dir, config, web_base_url):
+def discover_subject_data(subject_dir, config, web_base_url, topics_filter=None):
     """
     Descubre o combina los temas y actividades a partir de la configuración
     y de la estructura de archivos en la carpeta de la asignatura.
+    Si topics_filter se especifica, solo se incluyen los temas indicados
+    conservando su número de sección original.
     """
     subject_slug = subject_dir.name
     topics_cfg = config.get("topics")
     discovered_topics = []
+    topics_filter_set = {Path(x).name for x in topics_filter if x} if topics_filter else None
 
     if topics_cfg:
         # Usar la lista de temas proporcionada en el JSON
@@ -453,6 +456,8 @@ def discover_subject_data(subject_dir, config, web_base_url):
     processed_topics = []
     for sec_idx, t in enumerate(discovered_topics, start=1):
         folder_name = t.get("folder", "")
+        if topics_filter_set and folder_name not in topics_filter_set:
+            continue
         tdir = subject_dir / folder_name if folder_name else None
         
         sec_title = t.get("title", f"Tema {sec_idx}")
@@ -643,9 +648,12 @@ def discover_subject_data(subject_dir, config, web_base_url):
             "quizzes": parsed_quizzes
         })
 
+    if topics_filter_set and not processed_topics:
+        raise ValueError(f"No se encontró ningún tema que coincida con: {sorted(topics_filter_set)}")
+
     return processed_topics
 
-def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_url_override=None):
+def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_url_override=None, topics_filter=None, include_general_section=True):
     """
     Función principal de generación del archivo .mbz importable en Moodle 5.2.
     """
@@ -717,8 +725,12 @@ def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_u
     )
 
     # Descubrir temas y actividades
-    topics = discover_subject_data(subject_dir, config, web_base_url)
+    topics = discover_subject_data(subject_dir, config, web_base_url, topics_filter=topics_filter)
     print(f"[*] Se procesarán {len(topics)} temas.")
+
+    include_general = bool(include_general_section) and bool(config.get("include_general_section", True))
+    if not include_general:
+        print("[*] Sección inicial/general (sección 0) omitida.")
 
     # Timestamp para fecha y hora de la copia
     now_ts = int(time.time())
@@ -734,7 +746,10 @@ def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_u
             dest_dir = archivos_dir
         else:
             dest_dir = subject_dir
-        output_mbz_path = dest_dir / f"backup_moodle_{subject_slug}_{timestamp_str}.mbz"
+        if topics_filter and len(topics) == 1 and topics[0].get("folder"):
+            output_mbz_path = dest_dir / f"backup_moodle_{subject_slug}_{topics[0]['folder']}_{timestamp_str}.mbz"
+        else:
+            output_mbz_path = dest_dir / f"backup_moodle_{subject_slug}_{timestamp_str}.mbz"
     else:
         out_p = Path(output_mbz_path)
         if out_p.is_dir() or str(output_mbz_path).endswith(("\\", "/")):
@@ -781,81 +796,82 @@ def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_u
         sections_data = []
         activities_data = []
 
-        # Sección 0: General (Requerida en Moodle)
-        sec0_id = 700000
-        sec0_sequence = []
+        # Sección 0: General (Opcional cuando se exportan temas concretos)
+        if include_general:
+            sec0_id = 700000
+            sec0_sequence = []
 
-        general_config = config.get("general_section", {})
-        gen_activities = general_config.get("activities", [])
+            general_config = config.get("general_section", {})
+            gen_activities = general_config.get("activities", [])
 
-        for g_act in gen_activities:
-            act_type = g_act.get("type", "label")
-            act_name = g_act.get("name", "Recurso")
-            raw_act_vis = g_act.get("visible", 1)
-            act_visible = 0 if raw_act_vis in (0, False, "0", "false") else 1
-            cmid = next_cmid; next_cmid += 1
-            act_id = next_act_id; next_act_id += 1
-            ctx_id = next_context_id; next_context_id += 1
+            for g_act in gen_activities:
+                act_type = g_act.get("type", "label")
+                act_name = g_act.get("name", "Recurso")
+                raw_act_vis = g_act.get("visible", 1)
+                act_visible = 0 if raw_act_vis in (0, False, "0", "false") else 1
+                cmid = next_cmid; next_cmid += 1
+                act_id = next_act_id; next_act_id += 1
+                ctx_id = next_context_id; next_context_id += 1
 
-            sec0_sequence.append(cmid)
+                sec0_sequence.append(cmid)
 
-            if act_type == "label":
-                intro = g_act.get("content", g_act.get("intro", ""))
-                activities_data.append({
-                    "moduleid": cmid,
-                    "sectionid": sec0_id,
-                    "sectionnumber": 0,
-                    "modulename": "label",
-                    "title": act_name,
-                    "directory": f"activities/label_{cmid}",
-                    "instance_id": act_id,
-                    "contextid": ctx_id,
-                    "intro": intro,
-                    "visible": act_visible,
-                    "availability": "$@NULL@$"
-                })
-            elif act_type == "url":
-                external_url = g_act.get("external_url", g_act.get("url", ""))
-                intro = g_act.get("intro", "")
-                activities_data.append({
-                    "moduleid": cmid,
-                    "sectionid": sec0_id,
-                    "sectionnumber": 0,
-                    "modulename": "url",
-                    "title": act_name,
-                    "directory": f"activities/url_{cmid}",
-                    "instance_id": act_id,
-                    "contextid": ctx_id,
-                    "intro": intro,
-                    "externalurl": external_url,
-                    "visible": act_visible,
-                    "availability": "$@NULL@$"
-                })
-            elif act_type == "forum":
-                forum_type = g_act.get("forum_type", "news")
-                intro = g_act.get("intro", "Anuncis i notícies generals")
-                activities_data.append({
-                    "moduleid": cmid,
-                    "sectionid": sec0_id,
-                    "sectionnumber": 0,
-                    "modulename": "forum",
-                    "title": act_name,
-                    "directory": f"activities/forum_{cmid}",
-                    "instance_id": act_id,
-                    "contextid": ctx_id,
-                    "intro": intro,
-                    "forumtype": forum_type,
-                    "visible": act_visible,
-                    "availability": "$@NULL@$"
-                })
+                if act_type == "label":
+                    intro = g_act.get("content", g_act.get("intro", ""))
+                    activities_data.append({
+                        "moduleid": cmid,
+                        "sectionid": sec0_id,
+                        "sectionnumber": 0,
+                        "modulename": "label",
+                        "title": act_name,
+                        "directory": f"activities/label_{cmid}",
+                        "instance_id": act_id,
+                        "contextid": ctx_id,
+                        "intro": intro,
+                        "visible": act_visible,
+                        "availability": "$@NULL@$"
+                    })
+                elif act_type == "url":
+                    external_url = g_act.get("external_url", g_act.get("url", ""))
+                    intro = g_act.get("intro", "")
+                    activities_data.append({
+                        "moduleid": cmid,
+                        "sectionid": sec0_id,
+                        "sectionnumber": 0,
+                        "modulename": "url",
+                        "title": act_name,
+                        "directory": f"activities/url_{cmid}",
+                        "instance_id": act_id,
+                        "contextid": ctx_id,
+                        "intro": intro,
+                        "externalurl": external_url,
+                        "visible": act_visible,
+                        "availability": "$@NULL@$"
+                    })
+                elif act_type == "forum":
+                    forum_type = g_act.get("forum_type", "news")
+                    intro = g_act.get("intro", "Anuncis i notícies generals")
+                    activities_data.append({
+                        "moduleid": cmid,
+                        "sectionid": sec0_id,
+                        "sectionnumber": 0,
+                        "modulename": "forum",
+                        "title": act_name,
+                        "directory": f"activities/forum_{cmid}",
+                        "instance_id": act_id,
+                        "contextid": ctx_id,
+                        "intro": intro,
+                        "forumtype": forum_type,
+                        "visible": act_visible,
+                        "availability": "$@NULL@$"
+                    })
 
-        sections_data.append({
-            "id": sec0_id,
-            "number": 0,
-            "name": "$@NULL@$",
-            "sequence": sec0_sequence,
-            "directory": f"sections/section_{sec0_id}"
-        })
+            sections_data.append({
+                "id": sec0_id,
+                "number": 0,
+                "name": "$@NULL@$",
+                "sequence": sec0_sequence,
+                "directory": f"sections/section_{sec0_id}"
+            })
 
         # Procesar cada tema
         for t in topics:
@@ -2279,10 +2295,13 @@ def generate_mbz(subject_dir, config_path=None, output_mbz_path=None, web_base_u
                 local_path = temp_dir / item_clean_name
                 tar.add(local_path, arcname=item_clean_name, recursive=False, filter=tar_filter)
 
+        topic_sections_count = sum(1 for s in sections_data if s["number"] != 0)
+        has_sec0 = any(s["number"] == 0 for s in sections_data)
         print(f"\n[+] COPIA DE SEGURIDAD GENERADA CON ÉXITO:")
         print(f"    Ruta: {output_mbz_path}")
         print(f"    Tamaño: {output_mbz_path.stat().st_size / 1024:.1f} KB")
-        print(f"    Secciones (temas): {len(sections_data) - 1}")
+        print(f"    Secciones (temas): {topic_sections_count}")
+        print(f"    Sección general (0): {'incluida' if has_sec0 else 'omitida'}")
         print(f"    Actividades creadas: {len(activities_data)}")
         rubrics_count = sum(1 for a in activities_data if a.get("rubric"))
         print(f"    Rúbricas aplicadas: {rubrics_count}")
@@ -2304,10 +2323,19 @@ def main():
     parser.add_argument("--config", "-c", help="Ruta opcional al archivo JSON de configuración")
     parser.add_argument("--output", "-o", help="Ruta opcional para el archivo .mbz generado")
     parser.add_argument("--base-url", "-u", help="URL base de la web para enlaces")
+    parser.add_argument("--topic", "-t", action="append", help="Carpeta (o ruta) de tema específico a incluir (se puede repetir; conserva su número de sección original)")
+    parser.add_argument("--no-general-section", action="store_true", help="Omitir la sección inicial/general (sección 0) en el backup")
 
     args = parser.parse_args()
     try:
-        generate_mbz(args.subject_dir, args.config, args.output, args.base_url)
+        generate_mbz(
+            args.subject_dir,
+            args.config,
+            args.output,
+            args.base_url,
+            topics_filter=args.topic,
+            include_general_section=not args.no_general_section
+        )
     except Exception as e:
         print(f"[-] ERROR: {e}", file=sys.stderr)
         sys.exit(1)

@@ -182,6 +182,12 @@ python scripts/generate_moodle_backup.py <ruta_asignatura>
 ```
 *(El archivo se generará automáticamente con fecha y hora: `informatica-eso-bat/archivos/backups/backup_moodle_<asignatura>_<YYYYMMDD_HHMMSS>.mbz`. Opcionalmente se puede especificar `--output <ruta_salida.mbz>`).*
 
+Para generar un backup parcial de uno o varios temas concretos (conservando su número de sección original) y/o sin la sección inicial/general (sección 0):
+```bash
+python scripts/generate_moodle_backup.py <ruta_asignatura> --topic <carpeta_tema> --no-general-section
+```
+*(La opción `--topic` se puede repetir para incluir varios temas. Si se incluye un único tema, el nombre del archivo generado pasa a ser `backup_moodle_<asignatura>_<carpeta_tema>_<YYYYMMDD_HHMMSS>.mbz`).*
+
 ### Paso 4: Validar y Notificar al Usuario
 1. Verificar que el comando terminó con código de salida `0` y que el archivo `.mbz` se ha generado correctamente.
 2. Comprobar el tamaño y el resumen de temas y actividades generadas.
